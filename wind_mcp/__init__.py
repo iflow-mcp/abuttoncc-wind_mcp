@@ -22,7 +22,11 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import StreamingResponse, JSONResponse
 # 直接导入Wind API
-from WindPy import w
+try:
+    from WindPy import w
+except ImportError:
+    # 使用模拟模块进行测试
+    from . import mock_windpy as w
 # 导入FastMCP 2.0
 from fastmcp import FastMCP
 
@@ -177,8 +181,8 @@ WIND_DATE_MACROS = {
         "examples": [
             "ED-1Y (一年前)",
             "IPO (上市首日)",
-            "RYF": "本年初",
-            "LYE": "上年末"
+            "RYF (本年初)",
+            "LYE (上年末)"
         ]
     }
 }
@@ -199,7 +203,7 @@ mcp = FastMCP("wind_mcp")
 @mcp.resource("resource://windpy-doc")
 def windpy_doc() -> str:
     """WindPy六大核心函数参数、返回、示例和日期宏说明"""
-    with open("README_WindPy_MCP.md", "r", encoding="utf-8") as f:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "README_WindPy_MCP.md"), "r", encoding="utf-8") as f:
         return f.read()
 
 @mcp.prompt("prompt://windpy-example")
@@ -324,7 +328,7 @@ def search_windpy_doc(query: str) -> dict:
         result = search_windpy_doc("w.wsd 参数")
     """
     try:
-        with open("README_WindPy_MCP.md", "r", encoding="utf-8") as f:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "docs", "README_WindPy_MCP.md"), "r", encoding="utf-8") as f:
             doc = f.read()
         # 简单全文分段检索，返回包含query的段落（上下文3段）
         lines = doc.splitlines()
@@ -732,6 +736,13 @@ def main():
         action="store_true", 
         help="启用热重载"
     )
+    parser.add_argument(
+        "--transport",
+        type=str,
+        default="stdio",
+        choices=["stdio", "streamable-http"],
+        help="传输协议：stdio或streamable-http"
+    )
     
     args = parser.parse_args()
     
@@ -742,10 +753,7 @@ def main():
     logger.info(f"启动Wind API MCP直连服务器在 {args.host}:{args.port}")
     
     # 获取已注册的工具
-    tool_funcs = [
-        get_today_date, search_windpy_doc
-    ]
-    logger.info(f"已注册的工具: {', '.join(func.__name__ for func in tool_funcs)}")
+    logger.info("已注册的工具: get_today_date, search_windpy_doc, wind_wsd, wind_wss, wind_wses, wind_tdays, wind_tdaysoffset, wind_tdayscount")
     
     logger.info(f"访问文档: http://{args.host}:{args.port}/docs")
     
@@ -768,16 +776,21 @@ def main():
         # 启动FastMCP服务器
         logger.info("启动FastMCP服务器...")
         
-        # 使用明确的HTTP传输和路径
-        msg = (f"使用FastMCP 2.6运行，"
-               f"请访问 http://{args.host}:{args.port}{mcp_path}")
-        logger.info(msg)
-        mcp.run(
-            transport="streamable-http",
-            host=args.host,
-            port=args.port,
-            path=mcp_path
-        )
+        # 根据参数选择传输协议
+        if args.transport == "stdio":
+            msg = f"使用stdio模式运行"
+            logger.info(msg)
+            mcp.run(transport="stdio")
+        else:
+            msg = (f"使用FastMCP 2.6运行，"
+                   f"请访问 http://{args.host}:{args.port}{mcp_path}")
+            logger.info(msg)
+            mcp.run(
+                transport="streamable-http",
+                host=args.host,
+                port=args.port,
+                path=mcp_path
+            )
     except Exception as e:
         logger.error(f"FastMCP启动失败: {e}")
         logger.info("回退到uvicorn启动方式...")
